@@ -372,3 +372,30 @@ account_client = AccountClient(api_key=g_api_key,
 account_client.sub_account_update(AccountBalanceMode.TOTAL, callback)
 ```
 
+
+## 本地开发与离线验证闭环（Local closed loop）
+
+项目已可在本地零外部依赖运行完整验证（无需 API Key、无需外网）。
+
+```bash
+# 1. 安装依赖（含测试依赖）
+pip install -e ".[test]"
+
+# 2. 运行全部单元测试 + 集成测试
+python3 -m pytest tests/ -q
+
+# 3. 仅运行离线端到端闭环（本地 HTTP Mock Server -> SDK -> 模型解析）
+python3 -m pytest tests/test_local_e2e.py -v
+
+# 4. 覆盖率报告
+python3 -m pytest tests/ --cov=huobi --cov-report=term-missing
+```
+
+也可以直接使用 Makefile：
+
+```bash
+make install   # 安装依赖
+make test      # 全量测试
+make e2e       # 离线端到端闭环
+make coverage  # 覆盖率报告
+```

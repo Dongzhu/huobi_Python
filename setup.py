@@ -15,5 +15,7 @@ setup(
               'huobi.model.wallet', 'huobi.model.generic', 'huobi.model.etf', 'huobi.model.subuser', 'huobi.model.algo',
               'huobi.connection', 'huobi.connection.impl', "performance", "tests"
               ],
-    install_requires=['requests', 'apscheduler', 'websocket-client', 'urllib3']
+    install_requires=['requests', 'apscheduler', 'websocket-client', 'urllib3', 'aiohttp'],
+    extras_require={'test': ['pytest', 'pytest-cov']},
+    python_requires='>=3.8'
 )

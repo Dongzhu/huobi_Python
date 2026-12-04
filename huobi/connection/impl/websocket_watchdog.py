@@ -34,6 +34,8 @@ class WebSocketWatchDog(threading.Thread):
 
     def __init__(self, is_auto_connect=True, heart_beat_limit_ms=CONNECT_HEART_BEAT_LIMIT_MS, reconnect_after_ms=RECONNECT_AFTER_TIME_MS):
         threading.Thread.__init__(self)
+        # Daemon thread so a forgotten watchdog never blocks interpreter shutdown.
+        self.daemon = True
         self.is_auto_connect = is_auto_connect
         self.heart_beat_limit_ms = heart_beat_limit_ms
         self.reconnect_after_ms = reconnect_after_ms if reconnect_after_ms > heart_beat_limit_ms else heart_beat_limit_ms
@@ -43,17 +45,32 @@ class WebSocketWatchDog(threading.Thread):
         self.start()
 
     def run(self):
-        self.scheduler.start()
+        try:
+            self.scheduler.start()
+        except (KeyboardInterrupt, SystemExit):
+            pass
+
+    def shutdown(self):
+        try:
+            if getattr(self.scheduler, "running", False):
+                self.scheduler.shutdown(wait=False)
+        except Exception:
+            pass
 
     def on_connection_created(self, websocket_manage):
         self.mutex.acquire()
-        self.websocket_manage_list.append(websocket_manage)
-        self.mutex.release()
+        try:
+            self.websocket_manage_list.append(websocket_manage)
+        finally:
+            self.mutex.release()
 
     def on_connection_closed(self, websocket_manage):
         self.mutex.acquire()
-        self.websocket_manage_list.remove(websocket_manage)
-        self.mutex.release()
+        try:
+            if websocket_manage in self.websocket_manage_list:
+                self.websocket_manage_list.remove(websocket_manage)
+        finally:
+            self.mutex.release()
 
     # calculate next reconnect time
     def wait_reconnect_millisecond(self):

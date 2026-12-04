@@ -7,8 +7,14 @@ from huobi.constant.system import WebSocketDefine, ApiVersion
 
 
 class SubscribeClient(object):
-    # static property
-    subscribe_watch_dog = WebSocketWatchDog()
+    # Lazy singleton: avoid starting the watchdog thread/scheduler at import time.
+    _subscribe_watch_dog = None
+
+    @classmethod
+    def get_subscribe_watch_dog(cls):
+        if cls._subscribe_watch_dog is None:
+            cls._subscribe_watch_dog = WebSocketWatchDog()
+        return cls._subscribe_watch_dog
 
     def __init__(self, **kwargs):
         """
@@ -37,7 +43,7 @@ class SubscribeClient(object):
         manager = WebsocketManage(self.__api_key, self.__secret_key, self.__uri, request)
         self.__websocket_manage_list.append(manager)
         manager.connect()
-        SubscribeClient.subscribe_watch_dog.on_connection_created(manager)
+        SubscribeClient.get_subscribe_watch_dog().on_connection_created(manager)
 
     def create_request(self, subscription_handler, parse, callback, error_handler, is_trade, is_mbp_feed=False):
         request = WebsocketRequest()
@@ -76,7 +82,17 @@ class SubscribeClient(object):
         self.__create_websocket_manage(request)
 
     def unsubscribe_all(self):
+        watch_dog = SubscribeClient._subscribe_watch_dog
         for websocket_manage in self.__websocket_manage_list:
-            SubscribeClient.subscribe_watch_dog.on_connection_closed(websocket_manage)
+            if watch_dog is not None:
+                watch_dog.on_connection_closed(websocket_manage)
             websocket_manage.close()
         self.__websocket_manage_list.clear()
+
+    @classmethod
+    def shutdown_watch_dog(cls):
+        """Stop the background watchdog so the interpreter can exit cleanly."""
+        watch_dog = cls._subscribe_watch_dog
+        if watch_dog is not None:
+            watch_dog.shutdown()
+            cls._subscribe_watch_dog = None
