@@ -113,11 +113,20 @@ class WebsocketManage:
 
     def send(self, data):
         # print("Send Data : " + data)
+        if self.original_connection is None:
+            self.on_error("Send failed: connection is not established")
+            return
         self.original_connection.send(data)
 
     def close(self):
-        self.original_connection.close()
-        del websocket_connection_handler[self.original_connection]
+        connection = self.original_connection
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception as e:
+                self.logger.warning("[Sub][%d] Error while closing connection: %s" % (self.id, str(e)))
+            websocket_connection_handler.pop(connection, None)
+        self.original_connection = None
         self.state = ConnectionState.CLOSED
         self.logger.info("[Sub][" + str(self.id) + "] Closing normally")
 
@@ -159,16 +168,33 @@ class WebsocketManage:
         self.on_error("Unexpected error: " + str(error))
         self.close_on_error()
 
+    @staticmethod
+    def __to_int(value, default_value=0):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default_value
+
     def on_message(self, message):
         self.last_receive_time = get_current_timestamp()
-        if isinstance(message, (str)): # V2
-            # print("RX string : ", message)
-            dict_data = json.loads(message)
-        elif isinstance(message, (bytes)): # V1
-            # print("RX bytes: " + gzip.decompress(message).decode("utf-8"))
-            dict_data = json.loads(gzip.decompress(message).decode("utf-8"))
-        else:
-            print("RX unknow type : ", type(message))
+        try:
+            if isinstance(message, (str,)):  # V2
+                dict_data = json.loads(message)
+            elif isinstance(message, (bytes,)):  # V1
+                try:
+                    text = gzip.decompress(message).decode("utf-8")
+                except (OSError, EOFError):
+                    text = message.decode("utf-8")
+                dict_data = json.loads(text)
+            else:
+                self.on_error("Unknown message type: " + str(type(message)))
+                return
+        except (ValueError, UnicodeDecodeError) as e:
+            self.on_error("Invalid message received: " + str(e))
+            return
+
+        if not isinstance(dict_data, dict):
+            self.on_error("Invalid message received: not a JSON object")
             return
 
         status_outer = dict_data.get("status", "")
@@ -177,16 +203,16 @@ class WebsocketManage:
         action_outer = dict_data.get("action", "")
         ch_outer = dict_data.get("ch", "")
         rep_outer = dict_data.get("rep", "")
-        ping_market_outer = int(dict_data.get("ping", 0))
-        if status_outer and len(status_outer) and status_outer != "ok":
+        ping_market_outer = self.__to_int(dict_data.get("ping", 0))
+        if isinstance(status_outer, str) and status_outer and status_outer != "ok":
             error_code = dict_data.get("err-code", "Unknown error")
             error_msg = dict_data.get("err-msg", "Unknown error")
-            self.on_error(error_code + ": " + error_msg)
-        elif err_code_outer and int(err_code_outer) != 0:
+            self.on_error(str(error_code) + ": " + str(error_msg))
+        elif err_code_outer and self.__to_int(err_code_outer, -1) != 0:
             error_code = dict_data.get("err-code", "Unknown error")
             error_msg = dict_data.get("err-msg", "Unknown error")
-            self.on_error(error_code + ": " + error_msg)
-        elif op_outer and len(op_outer): # for V1
+            self.on_error(str(error_code) + ": " + str(error_msg))
+        elif isinstance(op_outer, str) and op_outer:  # for V1
             if op_outer == "notify":
                 self.__on_receive(dict_data)
             elif op_outer == "ping":
@@ -198,35 +224,34 @@ class WebsocketManage:
                     self.request.subscription_handler(self)
             elif op_outer == "req":
                 self.__on_receive(dict_data)
-        elif action_outer and len(action_outer):  # for V2
+        elif isinstance(action_outer, str) and action_outer:  # for V2
             if action_outer == "ping":
-                action_data = dict_data.get("data")
-                ping_ts = action_data.get("ts")
-                self.__process_ping_on_v2_trade(ping_ts)
+                action_data = dict_data.get("data") or {}
+                self.__process_ping_on_v2_trade(action_data.get("ts", 0))
             elif action_outer == "sub":
-                action_code = dict_data.get("code", -1)
+                action_code = self.__to_int(dict_data.get("code", -1), -1)
                 if action_code == 200:
                     logging.info("subscribe ACK received")
                 else:
-                    logging.error("receive error data : " + message)
-            elif action_outer == "req": #
-                action_code = dict_data.get("code", -1)
+                    logging.error("receive error data : " + str(message))
+            elif action_outer == "req":  #
+                action_code = self.__to_int(dict_data.get("code", -1), -1)
                 if action_code == 200:
                     logging.info("signature ACK received")
                     if self.request.subscription_handler is not None:
                         self.request.subscription_handler(self)
                 else:
-                    logging.error("receive error data : " + message)
+                    logging.error("receive error data : " + str(message))
             elif action_outer == "push":
                 action_data = dict_data.get("data")
                 if action_data:
                     self.__on_receive(dict_data)
                 else:
-                    logging.error("receive error push data : " + message)
+                    logging.error("receive error push data : " + str(message))
 
-        elif ch_outer and len(ch_outer):
+        elif isinstance(ch_outer, str) and ch_outer:
             self.__on_receive(dict_data)
-        elif rep_outer and len(rep_outer):
+        elif isinstance(rep_outer, str) and rep_outer:
             self.__on_receive(dict_data)
         elif ping_market_outer:
             #print("******** receive market ping pong ********", dict_data)

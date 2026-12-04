@@ -14,39 +14,50 @@ def check_response(dict_data):
     status = dict_data.get("status", None)
     code = dict_data.get("code", None)
     success = dict_data.get("success", None)
-    if status and len(status):
-        if TypeCheck.is_basic(status): # for normal case
-            if status == "error":
-                err_code = dict_data.get("err-code", 0)
-                err_msg = dict_data.get("err-msg", "")
-                raise HuobiApiException(HuobiApiException.EXEC_ERROR,
-                                        "[Executing] " + str(err_code) + ": " + err_msg)
-            elif status != "ok":
-                raise HuobiApiException(HuobiApiException.RUNTIME_ERROR,
-                                        "[Invoking] Response is not expected: " + status)
-        elif TypeCheck.is_dict(status): # for https://status.huobigroup.com/api/v2/summary.json in example example/generic/get_system_status.py
-            if dict_data.get("page") and dict_data.get("components"):
-                pass
-            else:
-                raise HuobiApiException(HuobiApiException.EXEC_ERROR,
-                                        "[Executing] System is in maintenances")
-    elif code:
-        code_int = int(code)
-        if code_int != 200:
-            err_code = dict_data.get("code", 0)
-            err_msg = dict_data.get("message", "")
+
+    # https://status.huobigroup.com/api/v2/summary.json style response
+    if TypeCheck.is_dict(status):
+        if dict_data.get("page") and dict_data.get("components"):
+            return
+        raise HuobiApiException(HuobiApiException.EXEC_ERROR,
+                                "[Executing] System is in maintenances")
+
+    if isinstance(status, str) and status:
+        if status == "error":
+            err_code = dict_data.get("err-code", 0)
+            err_msg = dict_data.get("err-msg", "")
             raise HuobiApiException(HuobiApiException.EXEC_ERROR,
-                                    "[Executing] " + str(err_code) + ": " + err_msg)
-    elif success is not None:
+                                    "[Executing] " + str(err_code) + ": " + str(err_msg))
+        if status != "ok":
+            raise HuobiApiException(HuobiApiException.RUNTIME_ERROR,
+                                    "[Invoking] Response is not expected: " + status)
+        return
+
+    if status is not None and status != "":
+        raise HuobiApiException(HuobiApiException.RUNTIME_ERROR,
+                                "[Invoking] Response is not expected: " + str(status))
+
+    if success is not None:
         if bool(success) is False:
             err_code = etf_result_check(dict_data.get("code"))
             err_msg = dict_data.get("message", "")
             if err_code == "":
-                raise HuobiApiException(HuobiApiException.EXEC_ERROR, "[Executing] " + err_msg)
-            else:
-                raise HuobiApiException(HuobiApiException.EXEC_ERROR, "[Executing] " + str(err_code) + ": " + err_msg)
-    else:
-        raise HuobiApiException(HuobiApiException.RUNTIME_ERROR, "[Invoking] Status cannot be found in response.")
+                raise HuobiApiException(HuobiApiException.EXEC_ERROR, "[Executing] " + str(err_msg))
+            raise HuobiApiException(HuobiApiException.EXEC_ERROR,
+                                    "[Executing] " + str(err_code) + ": " + str(err_msg))
+        return
+
+    if code is not None and code != "":
+        try:
+            code_int = int(code)
+        except (TypeError, ValueError):
+            code_int = -1
+        if code_int != 200:
+            raise HuobiApiException(HuobiApiException.EXEC_ERROR,
+                                    "[Executing] " + str(code) + ": " + str(dict_data.get("message", "")))
+        return
+
+    raise HuobiApiException(HuobiApiException.RUNTIME_ERROR, "[Invoking] Status cannot be found in response.")
 
 
 def call_sync(request, is_checked=False):
