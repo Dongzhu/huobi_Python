@@ -377,25 +377,31 @@ account_client.sub_account_update(AccountBalanceMode.TOTAL, callback)
 
 项目已可在本地零外部依赖运行完整验证（无需 API Key、无需外网）。
 
-```bash
-# 1. 安装依赖（含测试依赖）
-pip install -e ".[test]"
-
-# 2. 运行全部单元测试 + 集成测试
-python3 -m pytest tests/ -q
-
-# 3. 仅运行离线端到端闭环（本地 HTTP Mock Server -> SDK -> 模型解析）
-python3 -m pytest tests/test_local_e2e.py -v
-
-# 4. 覆盖率报告
-python3 -m pytest tests/ --cov=huobi --cov-report=term-missing
-```
-
-也可以直接使用 Makefile：
+推荐使用项目内虚拟环境（隔离系统 Python，一次创建即可复用）：
 
 ```bash
-make install   # 安装依赖
-make test      # 全量测试
-make e2e       # 离线端到端闭环
-make coverage  # 覆盖率报告
+# 0. 创建本地虚拟环境并安装依赖
+make venv
+
+# 1. 运行全部单元测试 + 集成测试
+make test
+
+# 2. 离线端到端闭环：
+#    REST: 本地 HTTP Mock Server -> SDK -> 模型解析
+#    WebSocket: 本地 TLS WSS Server -> 订阅/心跳/推送 -> 回调
+make e2e
+
+# 3. 覆盖率报告
+make coverage
 ```
+
+不使用 Makefile 时等价命令：
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[test]"
+.venv/bin/python -m pytest tests/ -q
+.venv/bin/python -m pytest tests/test_local_e2e.py tests/test_websocket_tls_e2e.py -v
+```
+
+> TLS 端到端测试需要本机存在 `openssl` 命令；缺失时该用例自动跳过，其余测试不受影响。

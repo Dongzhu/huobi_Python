@@ -1,4 +1,5 @@
 from huobi.constant import *
+from huobi.constant import MarketStatus as MarketStatusConstant
 
 
 class MarketStatus:
@@ -14,7 +15,7 @@ class MarketStatus:
     """
 
     def __init__(self):
-        self.marketStatus = MarketStatus.NORMAL
+        self.marketStatus = MarketStatusConstant.NORMAL
         self.haltStartTime = -1
         self.haltEndTime = -1
         self.affectedSymbols = ""

@@ -16,6 +16,6 @@ setup(
               'huobi.connection', 'huobi.connection.impl', "performance", "tests"
               ],
     install_requires=['requests', 'apscheduler', 'websocket-client', 'urllib3', 'aiohttp'],
-    extras_require={'test': ['pytest', 'pytest-cov']},
+    extras_require={'test': ['pytest', 'pytest-cov', 'aiohttp', 'websockets']},
     python_requires='>=3.8'
 )

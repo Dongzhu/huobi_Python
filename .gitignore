@@ -1,5 +1,6 @@
 ### Venv ###
 venv/
+.venv/
 
 ### Build File ###
 .idea/

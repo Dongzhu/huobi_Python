@@ -1,16 +1,23 @@
-.PHONY: install test e2e coverage clean
+PYTHON ?= $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; else echo python3; fi)
+
+.PHONY: venv install test e2e coverage clean
+
+venv:
+	python3 -m venv .venv
+	.venv/bin/python -m pip install --upgrade pip
+	.venv/bin/python -m pip install -e ".[test]"
 
 install:
-	pip install -e ".[test]"
+	$(PYTHON) -m pip install -e ".[test]"
 
 test:
-	python3 -m pytest tests/ -q
+	$(PYTHON) -m pytest tests/ -q
 
 e2e:
-	python3 -m pytest tests/test_local_e2e.py -v
+	$(PYTHON) -m pytest tests/test_local_e2e.py tests/test_websocket_tls_e2e.py -v
 
 coverage:
-	python3 -m pytest tests/ --cov=huobi --cov-report=term-missing
+	$(PYTHON) -m pytest tests/ --cov=huobi --cov-report=term-missing
 
 clean:
 	find . -name "__pycache__" -type d -prune -exec rm -rf {} +

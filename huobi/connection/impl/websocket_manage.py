@@ -15,24 +15,30 @@ websocket_connection_handler = dict()
 
 
 def on_message(original_connection, message):
-    websocket_connection = websocket_connection_handler[original_connection]
-    websocket_connection.on_message(message)
+    # Use get(): a late frame may arrive after close() removed the handler.
+    websocket_connection = websocket_connection_handler.get(original_connection)
+    if websocket_connection is not None:
+        websocket_connection.on_message(message)
     return
 
 
 def on_error(original_connection, error):
-    websocket_connection = websocket_connection_handler[original_connection]
-    websocket_connection.on_failure(error)
+    websocket_connection = websocket_connection_handler.get(original_connection)
+    if websocket_connection is not None:
+        websocket_connection.on_failure(error)
 
 
-def on_close(original_connection):
-    websocket_connection = websocket_connection_handler[original_connection]
-    websocket_connection.on_close()
+def on_close(original_connection, *args):
+    # websocket-client >= 1.x calls on_close(ws, status_code, message)
+    websocket_connection = websocket_connection_handler.get(original_connection)
+    if websocket_connection is not None:
+        websocket_connection.on_close()
 
 
 def on_open(original_connection):
-    websocket_connection = websocket_connection_handler[original_connection]
-    websocket_connection.on_open(original_connection)
+    websocket_connection = websocket_connection_handler.get(original_connection)
+    if websocket_connection is not None:
+        websocket_connection.on_open(original_connection)
 
 
 connection_id = 0
@@ -74,15 +80,21 @@ class WebsocketManage:
         global connection_id
         connection_id += 1
         self.id = connection_id
-        host = urllib.parse.urlparse(uri).hostname
-        if host.find("api") == 0:
-            self.__market_url = "wss://" + host + "/ws"
-            self.__mbp_feed_url = "wss://" + host + "/feed"
-            self.__trading_url = "wss://" + host + "/ws/" + request.api_version
+        parsed_uri = urllib.parse.urlparse(uri)
+        scheme = parsed_uri.scheme if parsed_uri.scheme in ("ws", "wss") else "wss"
+        # Keep the port (if any) instead of dropping it: required for proxies,
+        # local test servers and non-default endpoints.
+        netloc = parsed_uri.netloc or parsed_uri.hostname or ""
+        hostname = parsed_uri.hostname or ""
+        base_url = scheme + "://" + netloc
+        if hostname.find("api") == 0:
+            self.__market_url = base_url + "/ws"
+            self.__mbp_feed_url = base_url + "/feed"
+            self.__trading_url = base_url + "/ws/" + request.api_version
         else:
-            self.__market_url = "wss://" + host + "/api/ws"
-            self.__mbp_feed_url = "wss://" + host + "/feed"
-            self.__trading_url = "wss://" + host + "/ws/" + request.api_version
+            self.__market_url = base_url + "/api/ws"
+            self.__mbp_feed_url = base_url + "/feed"
+            self.__trading_url = base_url + "/ws/" + request.api_version
 
         if request.is_trading:
             self.url = self.__trading_url

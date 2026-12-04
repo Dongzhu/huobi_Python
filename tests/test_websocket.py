@@ -196,6 +196,19 @@ class TestWebsocketEndpoints(unittest.TestCase):
         manage = make_manage(FakeRequest(is_mbp_feed=True), uri="wss://some-proxy.example.com")
         self.assertEqual(manage.url, "wss://some-proxy.example.com/feed")
 
+    def test_market_url_preserves_custom_port(self):
+        # Regression: the port used to be dropped, silently connecting to 443.
+        manage = make_manage(FakeRequest(), uri="wss://127.0.0.1:9443")
+        self.assertEqual(manage.url, "wss://127.0.0.1:9443/api/ws")
+
+    def test_ws_scheme_is_honored(self):
+        manage = make_manage(FakeRequest(), uri="ws://127.0.0.1:9443")
+        self.assertEqual(manage.url, "ws://127.0.0.1:9443/api/ws")
+
+    def test_trading_url_preserves_custom_port(self):
+        manage = make_manage(FakeRequest(is_trading=True), uri="wss://127.0.0.1:9443")
+        self.assertEqual(manage.url, "wss://127.0.0.1:9443/ws/v1")
+
 
 class TestModuleCallbacks(unittest.TestCase):
     def setUp(self):
@@ -217,8 +230,15 @@ class TestModuleCallbacks(unittest.TestCase):
         self.manage.on_failure.assert_called_once_with("err")
 
     def test_on_close_callback(self):
-        self.module.on_close(self.connection)
+        # websocket-client >= 1.x passes (ws, status_code, message)
+        self.module.on_close(self.connection, 1000, "bye")
         self.manage.on_close.assert_called_once()
+
+    def test_on_close_callback_for_unknown_connection(self):
+        self.module.on_close(object(), 1000, "bye")  # Must not raise
+
+    def test_on_message_callback_for_unknown_connection(self):
+        self.module.on_message(object(), "payload")  # Must not raise
 
     def test_on_open_callback(self):
         self.module.on_open(self.connection)
@@ -410,6 +430,53 @@ class TestWatchDogJob(unittest.TestCase):
         dog = self._watch_dog()
         manage = mock.Mock()
         dog.on_connection_closed(manage)  # Must not raise
+
+
+class TestWebSocketReqClient(unittest.TestCase):
+    def setUp(self):
+        from huobi.connection.websocket_req_client import WebSocketReqClient
+        self.cls = WebSocketReqClient
+
+    def test_defaults(self):
+        client = self.cls()
+        self.assertIsNone(client._WebSocketReqClient__api_key)
+        self.assertIsNone(client._WebSocketReqClient__secret_key)
+        self.assertIsNone(client._WebSocketReqClient__init_log)
+
+    def test_init_log(self):
+        client = self.cls(api_key="k", secret_key="s", init_log=True,
+                          url="wss://api.huobi.pro")
+        self.assertEqual(client._WebSocketReqClient__api_key, "k")
+        self.assertEqual(client._WebSocketReqClient__secret_key, "s")
+        self.assertEqual(client._WebSocketReqClient__uri, "wss://api.huobi.pro")
+
+    def test_create_request_auto_close(self):
+        client = self.cls()
+        request = client.create_request(mock.Mock(), lambda d: d, mock.Mock(), mock.Mock(),
+                                        is_trade=True, is_mbp_feed=True)
+        self.assertTrue(request.auto_close)
+        self.assertTrue(request.is_trading)
+        self.assertTrue(request.is_mbp_feed)
+        self.assertIsNotNone(request.subscription_handler)
+        self.assertIsNotNone(request.json_parser)
+        self.assertIsNotNone(request.update_callback)
+        self.assertIsNotNone(request.error_handler)
+
+    @mock.patch("huobi.connection.websocket_req_client.WebsocketManage")
+    def test_execute_subscribe_v1_connects(self, mock_manage_cls):
+        client = self.cls(api_key="k", secret_key="s")
+        client.execute_subscribe_v1(mock.Mock(), lambda d: d, mock.Mock(), mock.Mock())
+        mock_manage_cls.return_value.connect.assert_called_once()
+        request = mock_manage_cls.call_args[0][3]
+        self.assertFalse(request.is_mbp_feed)
+
+    @mock.patch("huobi.connection.websocket_req_client.WebsocketManage")
+    def test_execute_subscribe_mbp_sets_flag(self, mock_manage_cls):
+        client = self.cls(api_key="k", secret_key="s")
+        client.execute_subscribe_mbp(mock.Mock(), lambda d: d, mock.Mock(), mock.Mock())
+        mock_manage_cls.return_value.connect.assert_called_once()
+        request = mock_manage_cls.call_args[0][3]
+        self.assertTrue(request.is_mbp_feed)
 
 
 class TestSubscribeClient(unittest.TestCase):
